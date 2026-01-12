@@ -1,34 +1,82 @@
-import os
 import re
+import os
+import requests
 from flask import Flask, render_template, request
+from bs4 import BeautifulSoup
 from PIL import Image
 import pytesseract
-pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
 
 app = Flask(__name__)
+app.config['UPLOAD_FOLDER'] = 'static/uploads'
 
-def check_risk(text, link):
+# Create upload folder if not exists
+if not os.path.exists(app.config['UPLOAD_FOLDER']):
+    os.makedirs(app.config['UPLOAD_FOLDER'])
+
+def deep_context_analyzer(text, url):
     score = 0
-    reasons = []
-    
-    # 1. Text Analysis (PII & Risks)
-    if re.search(r'\b\d{10}\b', text):
-        score += 40
-        reasons.append("Phone number detected (Privacy Risk)")
-    if re.search(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', text):
-        score += 30
-        reasons.append("Email detected (Stalking Risk)")
-    
-    # 2. Link Analysis
-    if link:
-        if any(x in link for x in ["bit.ly", "tinyurl", "t.co"]):
-            score += 50
-            reasons.append("Shortened link (Potential Phishing)")
-        elif "http://" in link:
-            score += 20
-            reasons.append("Insecure connection (HTTP)")
+    findings = []
+    # Combine everything into one text block for analysis
+    full_context = (text + " " + url).lower()
 
-    return min(score, 100), reasons
+    # --- 1. UPDATED CYBERBULLYING LOGIC (More Flexible) ---
+    # Common slurs and insults
+    toxic_words = ['loser', 'stupid', 'ugly', 'trash', 'idiot', 'fake', 'fat', 'shame', 'clown', 'worthless', 'kill']
+    
+    # Targeting pronouns
+    targeting_words = ['you', 'u ', 'u r', 'your', 'ur']
+
+    # Logic: If it finds a targeting word AND a toxic word nearby
+    has_target = any(w in full_context for w in targeting_words)
+    found_toxic = [w for w in toxic_words if w in full_context]
+
+    if found_toxic:
+        if has_target:
+            score += 60 # Direct attack
+            findings.append({
+                "issue": "Targeted Cyberbullying",
+                "reason": f"System detected an insult '{found_toxic[0]}' directed at the user.",
+                "category": "Social Safety"
+            })
+        else:
+            score += 20 # General toxicity
+            findings.append({
+                "issue": "Potentially Toxic Content",
+                "reason": "The content contains offensive language but context is unclear.",
+                "category": "Social Safety"
+            })
+
+    # --- 2. SCAM LOGIC ---
+    scam_keywords = ['free', 'claim', 'winner', 'gift', 'money', 'prize', 'reward', 'invest', 'crypto']
+    if any(w in full_context for w in scam_keywords):
+        if any(x in full_context for x in ['bit.ly', 'tinyurl', 'now', 'fast', 'hurry']):
+            score += 50
+            findings.append({"issue": "Social Engineering Trap", "reason": "Combination of scam lure and urgency detected.", "category": "Security"})
+
+    # --- 3. PRIVACY ---
+    if re.search(r'\b\d{10}\b', full_context):
+        score += 40
+        findings.append({"issue": "Privacy Exposure", "reason": "Personal contact number detected.", "category": "Privacy"})
+
+    level = "Safe"
+    if score >= 70: level = "Danger"
+    elif score >= 35: level = "Warning"
+    
+    return score, level, findings
+
+
+def scrape_metadata(url):
+    """Mundu manam rasina Real-time Scraper logic"""
+    try:
+        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0'}
+        response = requests.get(url, headers=headers, timeout=8)
+        soup = BeautifulSoup(response.text, 'html.parser')
+        title = soup.title.string if soup.title else ""
+        meta = soup.find("meta", {"name": "description"})
+        desc = meta["content"] if meta else ""
+        return f"{title} {desc}", response.url
+    except:
+        return "", url
 
 @app.route('/')
 def home():
@@ -36,34 +84,29 @@ def home():
 
 @app.route('/analyze', methods=['POST'])
 def analyze():
-    user_text = request.form.get('user_text', '')
-    user_link = request.form.get('user_link', '')
-    image_file = request.files.get('user_image')
+    u_input = request.form.get('smart_input', '')
     
-    # Image Risk Analysis
-    image_reasons = []
-    image_score = 0
-    if image_file and image_file.filename != '':
-        try:
-            img = Image.open(image_file)
-            extracted_text = pytesseract.image_to_string(img)
-            # Extracted text ni kuda risk check chestunnam
-            img_risk_score, img_reasons = check_risk(extracted_text, "")
-            image_score = img_risk_score
-            image_reasons = [f"In Image: {r}" for r in img_reasons]
-        except Exception as e:
-            image_reasons.append("Could not process image text.")
+    # Feature 1 & 2: URL Scraping and Metadata Analysis
+    scraped_text = ""
+    final_url = u_input
+    if u_input.startswith('http'):
+        scraped_text, final_url = scrape_metadata(u_input)
 
-    # Combined Results
-    text_score, text_reasons = check_risk(user_text, user_link)
-    total_score = min(text_score + image_score, 100)
-    all_reasons = text_reasons + image_reasons
+    # Feature 3: OCR (Image Scanning)
+    image_text = ""
+    if 'image_file' in request.files:
+        file = request.files['image_file']
+        if file and file.filename != '':
+            filepath = os.path.join(app.config['UPLOAD_FOLDER'], file.filename)
+            file.save(filepath)
+            # OCR logic
+            image_text = pytesseract.image_to_string(Image.open(filepath))
 
-    level = "Low"
-    if total_score >= 70: level = "High"
-    elif total_score >= 35: level = "Medium"
-
-    return render_template('result.html', score=total_score, level=level, reasons=all_reasons)
+    # Combine everything for final decision
+    total_text = u_input + " " + scraped_text + " " + image_text
+    score, level, findings = deep_context_analyzer(total_text, final_url)
+    
+    return render_template('result.html', score=score, level=level, findings=findings, ocr_data=image_text)
 
 if __name__ == '__main__':
     app.run(debug=True)

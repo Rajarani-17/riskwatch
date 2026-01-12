@@ -1,50 +1,69 @@
 <!DOCTYPE html>
-<html lang="en">
+<html>
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Analysis Result | RiskWatch</title>
+    <title>RiskWatch Report</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
-        body { background: #0f172a; font-family: 'Poppins', sans-serif; color: white; min-height: 100vh; display: flex; align-items: center; }
-        .result-card { background: rgba(255, 255, 255, 0.05); border-radius: 20px; padding: 30px; border: 1px solid rgba(255, 255, 255, 0.1); }
-        .risk-score { font-size: 4rem; font-weight: 700; color: #00d2ff; }
-        .badge-High { background-color: #ef4444; }
-        .badge-Medium { background-color: #f59e0b; }
-        .badge-Low { background-color: #10b981; }
-        .reason-item { background: rgba(255, 255, 255, 0.1); border-left: 4px solid #00d2ff; padding: 10px; margin-bottom: 10px; border-radius: 5px; }
+        body { background: #0b0f19; color: white; font-family: 'Segoe UI', sans-serif; padding: 20px; }
+        .result-card { background: #161b22; border-radius: 20px; padding: 30px; border: 1px solid #30363d; max-width: 900px; margin: auto; }
+        .big-score { font-size: 5rem; color: #58a6ff; font-weight: 800; }
+        .finding-box { background: #0d1117; border-left: 5px solid #ff7b72; padding: 15px; margin-bottom: 10px; border-radius: 5px; }
+        #chart-container { max-width: 200px; margin: auto; }
     </style>
 </head>
 <body>
-    <div class="container">
-        <div class="row justify-content-center">
-            <div class="col-md-8">
-                <div class="result-card text-center shadow-lg">
-                    <h2 class="mb-4">Analysis Report</h2>
-                    
-                    <div class="risk-score mb-2">{{ score }}%</div>
-                    <div class="mb-4">
-                        <span class="badge badge-{{ level }} p-2 px-4 fs-5">{{ level }} Risk Detected</span>
-                    </div>
-
-                    <div class="text-start mt-5">
-                        <h5 class="mb-3">Security Findings:</h5>
-                        {% if reasons %}
-                            {% for reason in reasons %}
-                                <div class="reason-item">{{ reason }}</div>
-                            {% endfor %}
-                        {% else %}
-                            <div class="reason-item" style="border-left-color: #10b981;">No immediate threats found. Stay safe!</div>
-                        {% endif %}
-                    </div>
-
-                    <div class="mt-5">
-                        <a href="/" class="btn btn-outline-light px-5">Analyze Another Post</a>
-                    </div>
+    <div class="container text-center">
+        <div class="result-card shadow-lg">
+            <h2 class="mb-4">Risk Report</h2>
+            <div class="row align-items-center mb-4">
+                <div class="col-md-6">
+                    <div id="chart-container"><canvas id="riskChart"></canvas></div>
+                </div>
+                <div class="col-md-6">
+                    <h1 class="big-score">{{ score }}%</h1>
+                    <h2 class="text-{{ 'danger' if level=='Danger' else 'warning' if level=='Warning' else 'success' }}">{{ level }} Risk</h2>
                 </div>
             </div>
+
+            <div class="row text-start">
+                <div class="col-md-7 border-end border-secondary">
+                    <h4>Why is this risky?</h4>
+                    {% if findings %}
+                        {% for f in findings %}
+                        <div class="finding-box">
+                            <h6 class="text-warning fw-bold">⚠️ {{ f.issue }}</h6>
+                            <p class="small text-white-50 mb-0">{{ f.reason }}</p>
+                        </div>
+                        {% endfor %}
+                    {% else %}
+                        <p class="text-success">No risks detected!</p>
+                    {% endif %}
+                </div>
+                <div class="col-md-5">
+                    <h4>Safety Actions:</h4>
+                    <ul class="list-group list-group-flush bg-transparent">
+                        <li class="list-group-item bg-transparent text-white border-secondary small">✅ Block bullying users.</li>
+                        <li class="list-group-item bg-transparent text-white border-secondary small">✅ Never enter passwords on redirected links.</li>
+                        <li class="list-group-item bg-transparent text-white border-secondary small">✅ Hide phone numbers in photos.</li>
+                    </ul>
+                </div>
+            </div>
+            <a href="/" class="btn btn-outline-info mt-5 px-5">Check Another</a>
         </div>
     </div>
+    <script>
+        new Chart(document.getElementById('riskChart'), {
+            type: 'doughnut',
+            data: {
+                datasets: [{
+                    data: [{{ score }}, 100-{{ score }}],
+                    backgroundColor: ['#58a6ff', '#21262d'],
+                    borderWidth: 0
+                }]
+            },
+            options: { cutout: '80%' }
+        });
+    </script>
 </body>
 </html>
